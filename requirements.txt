@@ -1,0 +1,9 @@
+pandas
+PyQt5
+tqdm
+matplotlib
+xlsxwriter
+networkx
+plotly
+pyvista
+nbformat
