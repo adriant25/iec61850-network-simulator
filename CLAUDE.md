@@ -97,7 +97,6 @@ When a port buffer exceeds `port_buffer_size` (default 4 MB), the **newest, lowe
 ## Important Constants (in `main.py`)
 
 ```python
-port_buffer_size           = 4_000_000   # bytes per port
-switch_processing_speed    = 1e9         # bps
-equipment_processing_speed = 1e9         # bps
+port_buffer_size       = 4_000_000   # bytes per port
+switch_processing_time = 2e-6        # s, fixed per frame in the switch fabric
 ```

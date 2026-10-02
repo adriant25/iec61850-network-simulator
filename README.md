@@ -72,9 +72,30 @@ main.py
   └── visualization.py     → 3D PyVista network topology render
 ```
 
+## Version used in the paper
+
+The tag `v1.0-paper` is the version used in *A Multilayer Complex-Network Tool for
+the Event-Driven and Scalability-Aware Assessment of Digital Substation Designs*.
+In this version every switch fabric processes one frame at a time with a fixed
+processing time of 2 µs (`switch_processing_time` in `main.py`), and output ports
+use 4 MB tail-drop buffers. In the paper every frame size includes the 20 B of
+preamble, start-of-frame delimiter and inter-frame gap that it occupies on the link
+(e.g., 169 B for a 149 B SV frame).
+
+The exact input tables, seeds and KPI outputs of every run of the paper, and the
+scripts that build the run folders, are in
+<https://github.com/adriant25/iec61850-multilayer-assessment> (`des_data/`,
+`des_runs/`), together with the verification of this simulator against
+closed-form queueing results (`des_validation/`).
+
 ## Key findings
 
-The simulator was used to study scalability of the 50BF protection scheme from 1 to 10 bays. A **performance cliff** was observed at 9 bays on 100 Mbps inter-switch trunks, where mean SV latency jumps from ~27 µs to ~35 ms — violating the 3 ms IEC 61850-8-1 limit. Upgrading trunks to 1 Gbps restores sub-millisecond latencies.
+The simulator was used as the packet-level reference for a 50BF scheme scaled from
+1 to 10 bays. With 100 Mbps links, the egress port towards the busbar protection,
+which aggregates two SV streams per bay, becomes unstable beyond 7.70 bays: the mean
+SV delay rises from about 39 µs at 7 bays to about 44 ms at 8 bays, beyond the 3 ms
+IEC 61850 limit, and frames are lost from 9 bays on. Upgrading that link (and the
+inter-switch trunk) to 1 Gbps keeps the mean SV delay below 30 µs up to 10 bays.
 
 ## IEC 61850 latency thresholds
 

@@ -183,8 +183,7 @@ def prepare_bus_data(switch_data):
     Returns:
         tuple: A tuple containing:
             - highest_link_speed (float): The maximum link speed found in the bus.
-            - switch_queue_log (dict): A dictionary to log queue status for each switch.
-            - switch_processing_log (dict): A dictionary to log processing time for each switch.
+            - switch_queue_log (dict): A dictionary to log queue status for each switch.            
             - switch_names (list): A list of switch names.
             - equipment_info (dict): A dictionary mapping equipment names to their port, link speed, and switch ID.
     """
@@ -195,7 +194,6 @@ def prepare_bus_data(switch_data):
     highest_link_speed = max(link_speeds) if link_speeds else 0
 
     switch_queue_log = {name: [[0]*9] for name in switch_data.keys()}
-    switch_processing_log = {name: [[0,0]] for name in switch_data.keys()}
     switch_names = list(switch_data.keys())
     
     equipment_info = {}
@@ -206,7 +204,7 @@ def prepare_bus_data(switch_data):
             link_speed = row.get("LINK (Mbps)")
             equipment_info[equipment] = (port, link_speed, sw_id)
             
-    return highest_link_speed, switch_queue_log, switch_processing_log, switch_names, equipment_info
+    return highest_link_speed, switch_queue_log, switch_names, equipment_info
 
 
 def create_response_action_dict(response_df, bus_origin):

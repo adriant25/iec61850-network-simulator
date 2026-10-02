@@ -230,7 +230,6 @@ def process_goose_logic(
     pb_packets_dict,
     sb_packets_dict,
     current_time,
-    equipment_processing_speed,
     simulation_time
 ):
     """Processes a received GOOSE packet and triggers corresponding response flows on PB and SB."""
@@ -262,7 +261,8 @@ def process_goose_logic(
         return
 
     additional_delay, pb_activated_flows, sb_activated_flows = response_actions[equipment][flow_id]
-    response_time = packet[0] / equipment_processing_speed + packet[-1] + additional_delay
+    # The response time is the arrival time of the triggering packet plus the configured additional delay.
+    response_time = packet[-1] + additional_delay
 
     # Trigger response flows on the PB.
     _filter_and_process_goose_burst(
@@ -549,9 +549,8 @@ def _get_vlan_destinations(source_equipment, vlan_id, equipment_info, switch_id,
 
 def process_switch_forwarding(ready_packets_by_switch, input_port_packets, output_port_packets,
                               input_port_queue_log, output_port_queue_log, switch_queue_log,
-                              switch_processing_log, switch_free_time, equipment_info,
-                              switch_names, vlan_tables, current_time, switch_processing_speed,
-                              buffer_sizes, input_buffer_sizes):
+                              switch_free_time, equipment_info, switch_names, vlan_tables,
+                              current_time, switch_processing_time, buffer_sizes, input_buffer_sizes):
     """
     Processes packet forwarding within each switch.
     - Selects the highest-priority, earliest-arriving packet.
@@ -574,7 +573,8 @@ def process_switch_forwarding(ready_packets_by_switch, input_port_packets, outpu
         # The queue is already sorted by time, so we take the first element.
         packet = input_port_packets[source_equipment][max_priority][0]
 
-        output_port_arrival = (packet[0] * 8) / switch_processing_speed + max(switch_free_time[switch_id], packet[-1])
+        # Use the configured fixed processing time.
+        output_port_arrival = switch_processing_time + max(switch_free_time[switch_id], packet[-1])
         switch_free_time[switch_id] = output_port_arrival
 
         switch_name = switch_names[equipment_info[source_equipment][2]]
@@ -613,12 +613,6 @@ def process_switch_forwarding(ready_packets_by_switch, input_port_packets, outpu
             new_row[7] -= packet[0]
             new_row[-1] = output_port_arrival
             log_dict[key].append(new_row)
-        
-        # Log switch processing time.
-        new_proc_row = switch_processing_log[switch_name][-1].copy()
-        new_proc_row[0] = (packet[0] * 8) / switch_processing_speed
-        new_proc_row[-1] = max(switch_free_time[switch_id], packet[-1])
-        switch_processing_log[switch_name].append(new_proc_row)
         
         # Remove the processed packet from the input port queue and update the buffer size.
         processed_packet = input_port_packets[source_equipment][packet[2]].pop(0)

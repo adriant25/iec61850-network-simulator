@@ -1002,7 +1002,6 @@ def save_kpis_to_excel(
     filename,
     th_in, delay_in,
     th_out, delay_out,
-    processing_time,
     switch_queue_sizes,
     port_in_queue_sizes,
     port_out_queue_sizes,
@@ -1033,11 +1032,6 @@ def save_kpis_to_excel(
         delay_out_us = {k: v * 1_000_000 for k, v in delay_out.items()}
         df_delay_out = pd.DataFrame(delay_out_us.items(), columns=['Link', 'Delay_us'])
         df_delay_out.to_excel(writer, sheet_name='Output_Delay_us', index=False)
-
-        # --- Sheet 5: Processing Time in microseconds ---
-        proc_us = {k: v * 1_000_000 for k, v in processing_time.items()}
-        df_proc = pd.DataFrame(proc_us.items(), columns=['Switch', 'Processing_Time_us'])
-        df_proc.to_excel(writer, sheet_name='Processing_Time_us', index=False)
 
         # --- Sheets 6, 7 & 8: Average Queue Sizes (Switch, Input/Output Ports) ---
         queue_cols = [f'Priority {i+1}' for i in range(7)] + ['Total_Bytes']
@@ -1109,20 +1103,17 @@ def save_kpis_to_excel(
 
 def calculate_and_save_kpis(bus_name, sim_time, equipment_info, switch_names,
                             input_throughput, input_delays, output_throughput, output_delays,
-                            processing_log, switch_queue_log, input_port_queue_log, output_port_queue_log,
-                            arrived_packets, lost_input, lost_output, traffic_dfs,
-                            run_label=None):
+                            switch_queue_log, input_port_queue_log, output_port_queue_log, 
+                            arrived_packets, lost_input, lost_output, traffic_dfs):
     """
     Calculates all KPIs for a given bus and saves them to an Excel file.
     This function encapsulates the analysis and reporting steps to avoid code duplication.
-    If run_label is provided (e.g. 'run_1'), the output file is named KPIs_{bus_name}_{run_label}.xlsx.
     """
     print(f"\n--- Calculating KPIs for {bus_name} ---")
 
     # Calculate all KPIs using the analysis module
     th_in, delay_in = analysis.calculate_throughput_and_delay(input_throughput, input_delays, equipment_info, switch_names, sim_time, direction='input', bus_suffix=bus_name)
     th_out, delay_out = analysis.calculate_throughput_and_delay(output_throughput, output_delays, equipment_info, switch_names, sim_time, direction='output', bus_suffix=bus_name)
-    proc_time = analysis.calculate_average_processing_time(processing_log)
     queue_size_sw = analysis.calculate_average_queue_size(switch_queue_log)
     queue_size_port_in = analysis.calculate_average_port_queue_size(input_port_queue_log, equipment_info, switch_names, bus_suffix=bus_name)
     queue_size_port_out = analysis.calculate_average_port_queue_size(output_port_queue_log, equipment_info, switch_names, bus_suffix=bus_name)
@@ -1132,183 +1123,15 @@ def calculate_and_save_kpis(bus_name, sim_time, equipment_info, switch_names,
     results_dir = "Results"
     os.makedirs(results_dir, exist_ok=True)
 
-    # Build filename: include run label when provided
-    if run_label is not None:
-        filename = os.path.join(results_dir, f'KPIs_{bus_name}_{run_label}.xlsx')
-    else:
-        filename = os.path.join(results_dir, f'KPIs_{bus_name}.xlsx')
-
+    # Save KPIs to an Excel file
+    filename = os.path.join(results_dir, f'KPIs_{bus_name}.xlsx')
     try:
-        save_kpis_to_excel(filename, th_in, delay_in, th_out, delay_out, proc_time,
-                           queue_size_sw, queue_size_port_in, queue_size_port_out, flow_kpis)
+        save_kpis_to_excel(filename, th_in, delay_in, th_out, delay_out, queue_size_sw,
+                           queue_size_port_in, queue_size_port_out, flow_kpis)
     except PermissionError:
         print(f"\n[ERROR] Could not write to the results file: {filename}")
         print("Please make sure the file is not open in another program (like Excel).")
         print(f"Skipping KPI file generation for {bus_name}.")
 
-    # Return all calculated KPIs (flow_kpis and proc_time are needed for aggregate export)
-    return th_in, delay_in, th_out, delay_out, flow_kpis, proc_time, lost_by_flow
-
-
-def save_aggregate_kpis(bus_name, all_kpis, base_seed):
-    """
-    Combines KPI results from multiple simulation runs into a single aggregate Excel file.
-    Each sheet contains per-run values plus Mean, Std, Min, Max statistics.
-
-    Args:
-        bus_name (str): 'PB' or 'SB'.
-        all_kpis (list): List of tuples returned by calculate_and_save_kpis, one per run.
-                         Each tuple: (th_in, delay_in, th_out, delay_out, flow_kpis, proc_time, lost_by_flow)
-        base_seed (int): The base random seed; run i used seed base_seed + i.
-    """
-    n_runs = len(all_kpis)
-    run_labels = [f'Run_{i + 1}' for i in range(n_runs)]
-    seeds = [base_seed + i for i in range(n_runs)]
-
-    results_dir = "Results"
-    os.makedirs(results_dir, exist_ok=True)
-    filename = os.path.join(results_dir, f'KPIs_{bus_name}_aggregate.xlsx')
-    print(f"\nCreating aggregate KPI file: {filename}...")
-
-    def _add_stats(df, run_cols):
-        """Append Mean, Std (sample, ddof=1), Min, Max columns across run columns."""
-        numeric = df[run_cols].apply(pd.to_numeric, errors='coerce')
-        df['Mean'] = numeric.mean(axis=1)
-        df['Std']  = numeric.std(axis=1, ddof=1)
-        df['Min']  = numeric.min(axis=1)
-        df['Max']  = numeric.max(axis=1)
-        return df
-
-    with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
-
-        # --- Sheet: Run_Summary ---
-        pd.DataFrame({'Run': run_labels, 'Seed': seeds}).to_excel(
-            writer, sheet_name='Run_Summary', index=False)
-
-        # --- Helper: aggregate a dict-of-dicts throughput KPI across runs ---
-        def _aggregate_throughput(th_key_idx):
-            """th_key_idx: 0 = th_in, 2 = th_out"""
-            frames = []
-            for i, kpi in enumerate(all_kpis):
-                th = kpi[th_key_idx]
-                df = pd.DataFrame.from_dict(th, orient='index').reset_index()
-                df = df.rename(columns={'level_0': 'From', 'level_1': 'To'})
-                id_vars = ['From', 'To']
-                value_vars = [c for c in df.columns if c not in id_vars]
-                df_long = df.melt(id_vars=id_vars, value_vars=value_vars,
-                                  var_name='Priority', value_name=run_labels[i])
-                df_long = df_long.set_index(['From', 'To', 'Priority'])
-                frames.append(df_long)
-            if not frames:
-                return pd.DataFrame()
-            agg = pd.concat(frames, axis=1).reset_index()
-            return _add_stats(agg, run_labels)
-
-        # --- Sheet: Input_Throughput_Mbps ---
-        df_th_in = _aggregate_throughput(0)
-        if not df_th_in.empty:
-            df_th_in.to_excel(writer, sheet_name='Input_Throughput_Mbps', index=False)
-
-        # --- Sheet: Output_Throughput_Mbps ---
-        df_th_out = _aggregate_throughput(2)
-        if not df_th_out.empty:
-            df_th_out.to_excel(writer, sheet_name='Output_Throughput_Mbps', index=False)
-
-        # --- Helper: aggregate a dict-of-scalars delay KPI across runs ---
-        def _aggregate_delay(delay_key_idx):
-            """delay_key_idx: 1 = delay_in, 3 = delay_out (values in seconds → convert to µs)"""
-            frames = []
-            for i, kpi in enumerate(all_kpis):
-                delay = kpi[delay_key_idx]
-                delay_us = {k: v * 1_000_000 for k, v in delay.items()}
-                df = pd.DataFrame(delay_us.items(), columns=['Link', run_labels[i]])
-                df = df.set_index('Link')
-                frames.append(df)
-            if not frames:
-                return pd.DataFrame()
-            agg = pd.concat(frames, axis=1).reset_index()
-            return _add_stats(agg, run_labels)
-
-        # --- Sheet: Input_Delay_us ---
-        df_delay_in = _aggregate_delay(1)
-        if not df_delay_in.empty:
-            df_delay_in.to_excel(writer, sheet_name='Input_Delay_us', index=False)
-
-        # --- Sheet: Output_Delay_us ---
-        df_delay_out = _aggregate_delay(3)
-        if not df_delay_out.empty:
-            df_delay_out.to_excel(writer, sheet_name='Output_Delay_us', index=False)
-
-        # --- Sheet: Processing_Time_us ---
-        proc_frames = []
-        for i, kpi in enumerate(all_kpis):
-            proc_time = kpi[5]
-            proc_us = {k: v * 1_000_000 for k, v in proc_time.items()}
-            df = pd.DataFrame(proc_us.items(), columns=['Switch', run_labels[i]])
-            df = df.set_index('Switch')
-            proc_frames.append(df)
-        if proc_frames:
-            df_proc = pd.concat(proc_frames, axis=1).reset_index()
-            df_proc = _add_stats(df_proc, run_labels)
-            df_proc.to_excel(writer, sheet_name='Processing_Time_us', index=False)
-
-        # --- Sheet: KPIs_per_Flow ---
-        flow_metrics = [
-            'received_count', 'lost_count', 'PLR_total', 'throughput_mbps',
-            'average_delay_us', 'max_delay_us', 'average_jitter_us', 'max_jitter_us'
-        ]
-
-        # Collect all flow IDs present across all runs
-        all_flow_ids = []
-        seen = set()
-        for kpi in all_kpis:
-            for fid in kpi[4]:
-                if fid not in seen:
-                    all_flow_ids.append(fid)
-                    seen.add(fid)
-
-        flow_rows = []
-        for flow_id_str in all_flow_ids:
-            parts = flow_id_str.split(' | ')
-            if len(parts) != 3:
-                continue  # Skip any malformed flow ID strings
-            traffic_type_full, _, specific_id = parts
-            if "PTP" in traffic_type_full:
-                traffic_type = "PTP"
-                specific_id = traffic_type_full.replace("PTP ", "").replace(" Message", "")
-            else:
-                traffic_type = traffic_type_full
-
-            source, destination = '', ''
-            for kpi in all_kpis:
-                if flow_id_str in kpi[4]:
-                    source = kpi[4][flow_id_str]['source']
-                    destination = kpi[4][flow_id_str]['destination']
-                    break
-
-            row = {
-                'Traffic_Type': traffic_type,
-                'Flow_or_Msg_ID': specific_id,
-                'Source': source,
-                'Destination': destination,
-            }
-
-            for metric in flow_metrics:
-                vals = []
-                for i, kpi in enumerate(all_kpis):
-                    val = kpi[4].get(flow_id_str, {}).get(metric, float('nan'))
-                    row[f'{metric}_{run_labels[i]}'] = val
-                    vals.append(val)
-                vals_clean = [v for v in vals if not (isinstance(v, float) and np.isnan(v))]
-                row[f'{metric}_Mean'] = np.mean(vals_clean)           if vals_clean else float('nan')
-                row[f'{metric}_Std']  = np.std(vals_clean, ddof=1)    if len(vals_clean) > 1 else float('nan')
-                row[f'{metric}_Min']  = min(vals_clean)               if vals_clean else float('nan')
-                row[f'{metric}_Max']  = max(vals_clean)               if vals_clean else float('nan')
-
-            flow_rows.append(row)
-
-        if flow_rows:
-            df_flows = pd.DataFrame(flow_rows)
-            df_flows.to_excel(writer, sheet_name='KPIs_per_Flow', index=False)
-
-    print(f"Aggregate file {filename} saved successfully!")
+    # Return the calculated KPIs needed for visualization in the main script
+    return th_in, delay_in, th_out, delay_out, lost_by_flow

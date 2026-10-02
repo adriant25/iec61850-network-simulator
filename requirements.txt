@@ -7,3 +7,4 @@ networkx
 plotly
 pyvista
 nbformat
+openpyxl
